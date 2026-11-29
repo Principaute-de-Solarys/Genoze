@@ -44,8 +44,10 @@ channel_list = {}
 custom_account_channel_list = {}
 virtual_ids = {}
 virtual_ids_idx = 9999999999999999999
+validated_users = set()
 
 pending_messages = {}
+pending_authors = {}
 
 facts = []
 curFact = -1
@@ -329,23 +331,22 @@ class DataBtn(discord.ui.View):
         await interaction.edit_original_response(content=f"Merci d'avoir utilisé Genoze, vous êtes désormais {random_new_username} pour le bot.")
 
 
-class PrivacyBtn(discord.ui.View):
+class RulesBtn(discord.ui.View):
     @discord.ui.button(label="J'accepte", style=discord.ButtonStyle.gray)
     async def privacy_accepted(self, interaction: discord.Interaction, button: discord.ui.Button):
         targeted_user = int(interaction.message.content.split("||")[1].split("||")[0])
 
         if interaction.user.id == targeted_user:
+            validated_users.add(interaction.user.id)
             message = pending_messages.get(interaction.user.id)
+            author = pending_authors.get(interaction.user.id)
+
+            async with aiofiles.open("validated.txt", "a", encoding="utf-8") as f:
+                await f.write(f"{interaction.user.id}\n")
+
             if isinstance(message, discord.Message):
-                await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité, votre message va être transféré.", ephemeral=True)
+                await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité et nos conditions générales d'utilisation, votre message va être transféré.", ephemeral=True)
                 await interaction.message.delete()
-                author = {
-                    "id": message.author.id,
-                    "display_name": message.author.display_name,
-                    "name": message.author.name,
-                    "avatar_url": message.author.display_avatar.url,
-                    "sender_id": message.author.id
-                }
                 await messagefn(message, author)
             else:
                 user_dict[interaction.user.name] = interaction.user.id
@@ -360,11 +361,11 @@ class PrivacyBtn(discord.ui.View):
                         
                         async with aiofiles.open("virtual_ids.json", "w", encoding="utf-8") as f:
                             await f.write(json.dumps(virtual_ids, indent=4))
-                        await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité, vous avez été ajouté au compte virtuel.", ephemeral=True)
+                        await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité et nos conditions générales d'utilisation, vous avez été ajouté au compte virtuel.", ephemeral=True)
                     else:
-                        await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité, une erreur est cependant survenue lors de votre ajout au compte virtuel.", ephemeral=True)
+                        await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité et nos conditions générales d'utilisation, une erreur est cependant survenue lors de votre ajout au compte virtuel.", ephemeral=True)
                 else:
-                    await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité, vous figurez désormais dans la base de données de Genoze.", ephemeral=True)
+                    await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité et nos conditions générales d'utilisation, vous figurez désormais dans la base de données de Genoze.", ephemeral=True)
                 try:
                     await interaction.message.delete()
                 except discord.errors.NotFound:
@@ -439,6 +440,13 @@ async def on_ready():
                 async with aiofiles.open("user_dict.txt", "a", encoding="utf-8") as f:
                     await f.write(f"{user.name}/{author_id}\n")
 
+    if os.path.exists("validated.txt"):
+        async with aiofiles.open("validated.txt", "r", encoding="utf-8") as f:
+            content = await f.read()
+            for ligne in content.splitlines():
+                if ligne.strip():
+                    validated_users.add(int(ligne.strip()))
+
     if not update_status.is_running():
         update_status.start()
 
@@ -476,6 +484,7 @@ async def help(interaction: discord.Interaction):
     embed.add_field(name="/delete_message message_id:[L'identifiant du message à supprimer]", value="Supprime un message.", inline=False)
     embed.add_field(name="/report message_id:[L'identifiant du message à signaler]", value="Signale un message.", inline=False)
     embed.add_field(name="/add_bot", value="Vous donne un lien permettant d'ajouter Genoze sur votre serveur. Il vous faudra un administrateur de Genoze pour installer le bot.", inline=False)
+    embed.add_field(name="/rules", value="Vous donne les conditions générales d'utilisation.", inline=False)
     embed.add_field(name="/privacy", value="Vous donne la politique de confidentialité de Genoze.", inline=False)
     embed.add_field(name="/my_data", value="Vous donne l'ensemble des données conservées par Genoze.", inline=False)
     embed.add_field(name="/delete_my_data", value="Supprime ou anonymise toutes vos données personnelles supprimables.", inline=False)
@@ -492,8 +501,19 @@ async def help(interaction: discord.Interaction):
     embed.add_field(name="[MEMBRE COMPTE VIRTUEL/ADMIN SERV] /add_va_member user:[L'utilisateur à ajouter] virtual_id:[L'identifiant du compte virtuel]", value="Ajoute un membre au compte virtuel.", inline=False)
     embed.add_field(name="[MEMBRE COMPTE VIRTUEL/ADMIN SERV] /remove_va_member user:[L'utilisateur à retirer] virtual_id:[L'identifiant du compte virtuel]", value="Retire un membre au compte virtuel.", inline=False)
    
-    embed.set_footer(text="Version : 0.5\nSi vous voulez contribuer au développement de Genoze, contactez Timoh de Solarys.")
+    embed.set_footer(text="Version : 0.5.1\nSi vous voulez contribuer au développement de Genoze, contactez Timoh de Solarys.")
    
+    await interaction.response.send_message(embed=embed)
+
+@bot.tree.command(name="rules", description="Affiche les conditions générales d'utilisation.")
+async def rules(interaction: discord.Interaction):
+    Timoh = bot.get_user(781224979919274014) or await bot.fetch_user(781224979919274014)
+    embed = discord.Embed(
+        title="Conditions générales d'utilisation",
+        description=f"## 1. Objet du service :\nGenoze est un bot Discord développé et administré par **Timoh de Solarys** *(identifiant discord : timoh5709/781224979919274014) ({Timoh.mention})*. Il permet notamment de relayer des messages entre les salons enregistrés de plusieurs serveurs Discord, de gérer des comptes virtuels, d'afficher un classement basé sur les réactions *(`Likes` et `Lol`)*, de modifier ou supprimer ses messages relayés et de signaler des contenus aux administrateurs.\n## 2. Acceptation et mises à jour des textes :\nL'utilisation des fonctionnalités de Genoze **implique l'acceptation des présentes CGU** *(Conditions Générales d'Utilisation)* **ainsi que de la politique de confidentialité** *(`/privacy`)*. À chaque mise à jour des CGU ou de la politique de confidentialité, la liste des validations enregistrées *(`validated.txt`)* est réinitialisée : les **utilisateurs seront alors invités à valider à nouveau les textes en vigueur avant de poursuivre l'utilisation des fonctionnalités soumises à acceptation**. En cas de refus ou de retrait d'acceptation *(notamment via `/delete_my_data`)*, l'accès aux fonctionnalités nécessitant l'enregistrement de données peut être limité ou interrompu.\n## 3. Règles de conduite et contenus interdits :\nEn utilisant Genoze, vous vous engagez à **respecter les lois en vigueur ainsi que la Politique et les Conditions d'utilisation ainsi que la Charte d'utilisation de la communauté de Discord**. Il est strictement interdit d'utiliser le bot pour :\n- Publier, relayer ou divulguer des **informations personnelles ou privées sans consentement** *(adresse, numéro de téléphone, coordonnées réelles, documents d'identité, informations privées d'un tiers)* ;\n- Publier ou relayer des **contenus illicites, haineux, menaçants, diffamatoires, harcelants ou portant atteinte aux droits d'autrui** *(droits d'auteur, droit à l'image, vie privée)* ;\n- Envoyer **du spam, du flood, des liens malveillants ou des contenus abusifs vers d'autres serveurs** ;\n- **Usurper l'identité d'autrui, contourner un bannissement ou détourner le système de comptes virtuels ou de signalement** *(`/report`)* ;\n- **Tenter d'exploiter, perturber ou surcharger le bot ou son infrastructure**.\n## 4. Comptes virtuels et responsabilité :\nLes comptes virtuels permettent de publier sous une identité dédiée gérée par un ou plusieurs membres autorisés. **Les utilisateurs et administrateurs de serveurs restent responsables de l'usage fait des comptes virtuels, des salons enregistrés et des messages, images, liens ou fichiers transmis via Genoze**.\n## 5. Modération, législation des micronations et sanctions :\nPour préserver le bon fonctionnement et la sécurité du réseau Genoze, **les administrateurs Genoze peuvent restreindre ou suspendre l'accès d'un utilisateur** *(`/ban` et `/unban`)* ou **retirer l'enregistrement d'un salon/serveur** *(`/unregister_channel`)*. Les bannissements locaux *(`/guild_ban` et `/guild_unban`)* **relèvent des administrateurs/autorités des serveurs et sont appliqués et gérés en fonction de la législation locale propre aux micronations** où le bot est présent. Les signalements peuvent être examinés par les administrateurs Genoze.\n## 6. Disponibilité, services tiers et évolutions :\n**Genoze est fourni gratuitement et \"en l'état\", sans garantie de disponibilité ininterrompue, d'absence d'erreurs ou de conservation perpétuelle des messages relayés**. Certaines fonctionnalités reposent sur des services tiers *(notamment Discord et Klipy)* soumis à leurs **propres limites et conditions**. Les CGU et la politique de confidentialité peuvent être mises à jour à tout moment ; **chaque mise à jour entraîne une nouvelle demande de validation auprès des utilisateurs**.\n## 7. Données personnelles et contact :\nPour consulter la politique de confidentialité, voir vos données enregistrées ou demander leur suppression/anonymisation, utilisez respectivement `/privacy`, `/my_data` et `/delete_my_data`, ou contactez l'administrateur principal : {Timoh.mention}.",
+        color=discord.Color.from_rgb(7, 106, 68)
+    )
+
     await interaction.response.send_message(embed=embed)
 
 @bot.tree.command(name="privacy", description="Tu veux savoir comment est géré les données de Genoze ?")
@@ -1057,8 +1077,8 @@ async def deop(interaction: discord.Interaction, user: discord.User):
 async def register_virtual_account(interaction: discord.Interaction, name: str, pp_url: str, channel: discord.TextChannel = None):
     global virtual_ids_idx
 
-    if not check_member_of(interaction.user.id, user_dict.values()):
-        await interaction.response.send_message(content=f"Avant de pouvoir créer un compte virtuel, il est important que vous **acceptiez notre politique de confidentialité** en faisant `/privacy`. On ne vous le redemandera plus après.\n-# {interaction.user.mention} ||{interaction.user.id}||", ephemeral=True, view=PrivacyBtn())
+    if not check_member_of(interaction.user.id, validated_users):
+        await interaction.response.send_message(content=f"Avant de pouvoir créer un compte virtuel, il est important que vous **acceptiez notre politique de confidentialité *(`/privacy`)* et nos conditions générales d'utilisation *(`/rules`)***. On ne vous le redemandera plus après.\n-# {interaction.user.mention} ||{interaction.user.id}||", ephemeral=True, view=RulesBtn())
         return
 
     if not interaction.user.guild_permissions.ban_members:
@@ -1236,11 +1256,11 @@ async def add_va_member(interaction: discord.Interaction, user: discord.User, vi
         await interaction.response.send_message("Seul un membre du compte virtuel ou un administrateur peut ajouter d'autres membres au compte.", ephemeral=True)
         return
 
-    if not check_member_of(user.id, user_dict.values()):
+    if not check_member_of(user.id, validated_users):
         try:
-            await user.send(content=f"{interaction.user.display_name} de {virtual_ids[virtual_id]['name']} (dans le serveur {interaction.guild.name}) souhaiterait vous ajouter à son compte virtuel, mais il est important que vous **acceptiez notre politique de confidentialité** en faisant `/privacy` avant d'être ajouté.e. On ne vous le redemandera plus après.\n-# ||{user.id}|| ++{virtual_id}", view=PrivacyBtn())
+            await user.send(content=f"{interaction.user.display_name} de {virtual_ids[virtual_id]['name']} (dans le serveur {interaction.guild.name}) souhaiterait vous ajouter à son compte virtuel, mais il est important que vous **acceptiez notre politique de confidentialité *(`/privacy`)* et nos conditions générales d'utilisation *(`/rules`)*** avant d'être ajouté.e. On ne vous le redemandera plus après.\n-# ||{user.id}|| ++{virtual_id}", view=RulesBtn())
         except:
-            await interaction.channel.send(content=f"{interaction.user.display_name} de {virtual_ids[virtual_id]['name']} (dans le serveur {interaction.guild.name}) souhaiterait vous ajouter à son compte virtuel, mais il est important que vous **acceptiez notre politique de confidentialité** en faisant `/privacy` avant d'être ajouté.e. On ne vous le redemandera plus après.\n-# {user.mention} ||{user.id}|| ++{virtual_id}", view=PrivacyBtn())
+            await interaction.channel.send(content=f"{interaction.user.display_name} de {virtual_ids[virtual_id]['name']} (dans le serveur {interaction.guild.name}) souhaiterait vous ajouter à son compte virtuel, mais il est important que vous **acceptiez notre politique de confidentialité *(`/privacy`)* et nos conditions générales d'utilisation *(`/rules`)*** avant d'être ajouté.e. On ne vous le redemandera plus après.\n-# {user.mention} ||{user.id}|| ++{virtual_id}", view=RulesBtn())
         await interaction.response.send_message(f"{user.display_name} n'a pas encore accepté la politique de confidentialité. Il sera automatiquement ajouté après l'avoir accepté.", ephemeral=True)
         return
     
@@ -1410,13 +1430,6 @@ async def messagefn(message: discord.Message, author: dict):
 async def on_message(message: discord.Message):
     if message.guild and not message.author.bot:
         if message.channel.id == channel_list.get(message.guild.id):
-            if not check_member_of(message.author.id, user_dict.values()):
-                pending_messages[message.author.id] = message
-                try:
-                    await message.author.send(content=f"Avant d'envoyer un message sur Genoze, il est important que vous **acceptiez notre politique de confidentialité** en faisant `/privacy`. On ne vous le redemandera plus après.\n-# ||{message.author.id}||", view=PrivacyBtn())
-                except:
-                    await message.channel.send(content=f"Avant d'envoyer un message sur Genoze, il est important que vous **acceptiez notre politique de confidentialité** en faisant `/privacy`. On ne vous le redemandera plus après.\n-# {message.author.mention} ||{message.author.id}||", view=PrivacyBtn())
-                return
             author = {
                 "id": message.author.id,
                 "display_name": message.author.display_name,
@@ -1424,6 +1437,14 @@ async def on_message(message: discord.Message):
                 "avatar_url": message.author.display_avatar.url,
                 "sender_id": message.author.id
             }
+            if not check_member_of(message.author.id, validated_users):
+                pending_messages[message.author.id] = message
+                pending_authors[message.author.id] = author
+                try:
+                    await message.author.send(content=f"Avant d'envoyer un message sur Genoze, il est important que vous **acceptiez notre politique de confidentialité *(`/privacy`)* et nos conditions générales d'utilisation *(`/rules`)***. On ne vous le redemandera plus après.\n-# ||{message.author.id}||", view=RulesBtn())
+                except:
+                    await message.channel.send(content=f"Avant d'envoyer un message sur Genoze, il est important que vous **acceptiez notre politique de confidentialité *(`/privacy`)* et nos conditions générales d'utilisation *(`/rules`)***. On ne vous le redemandera plus après.\n-# {message.author.mention} ||{message.author.id}||", view=RulesBtn())
+                return
             await messagefn(message, author)
         elif custom_account_channel_list.get(str(message.guild.id)) and str(message.channel.id) in custom_account_channel_list.get(str(message.guild.id)).keys():
             vid = str(custom_account_channel_list[str(message.guild.id)][str(message.channel.id)])
@@ -1443,6 +1464,14 @@ async def on_message(message: discord.Message):
                     "avatar_url": virtual_ids[vid]["pp_url"],
                     "sender_id": message.author.id
                 }
+                if not check_member_of(message.author.id, validated_users):
+                    pending_messages[message.author.id] = message
+                    pending_authors[message.author.id] = author
+                    try:
+                        await message.author.send(content=f"Avant d'envoyer un message sur Genoze, il est important que vous **acceptiez notre politique de confidentialité *(`/privacy`)* et nos conditions générales d'utilisation *(`/rules`)***. On ne vous le redemandera plus après.\n-# ||{message.author.id}||", view=RulesBtn())
+                    except:
+                        await message.channel.send(content=f"Avant d'envoyer un message sur Genoze, il est important que vous **acceptiez notre politique de confidentialité *(`/privacy`)* et nos conditions générales d'utilisation *(`/rules`)***. On ne vous le redemandera plus après.\n-# {message.author.mention} ||{message.author.id}||", view=RulesBtn())
+                    return
                 await messagefn(message, author)
     await bot.process_commands(message)
 

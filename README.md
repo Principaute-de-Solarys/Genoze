@@ -29,6 +29,7 @@ Le bot utilise exclusivement les commandes slash.
 *   `/edit_message [message_id]` : Modifie un message.
 *   `/delete_message [message_id]` : Supprime un message.
 *   `/report [message_id]` : Signale un message.
+*   `/rules` : Affiche les conditions générales d'utilisation de Genoze.
 *   `/privacy` : Affiche la politique de confidentialité de Genoze.
 *   `/my_data` : Affiche l'ensemble des données conservées par Genoze.
 *   `/delete_my_data` : Supprime ou anonymise toutes vos données personnelles supprimables.
