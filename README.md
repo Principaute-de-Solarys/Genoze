@@ -15,6 +15,7 @@ Genoze est un bot Discord d'inter-communication développé en Python par Timoh 
     *   **Globale (Admin Genoze) :** Bannissement définitif du réseau Genoze.
     *   **Locale (Admin serveur) :** Possibilité pour les administrateurs d'un serveur de bloquer l'affichage des messages d'un utilisateur spécifique uniquement chez eux.
 *   **Statut dynamique :** Le bot change automatiquement sa présence toutes les 5 minutes en affichant des faits aléatoires chargés depuis un fichier externe.
+*   **Une politique de confidentialité :** Le bot Genoze vous permet de gérer vos données !
 
 ## Commandes disponibles
 
@@ -28,6 +29,9 @@ Le bot utilise exclusivement les commandes slash.
 *   `/edit_message [message_id]` : Modifie un message.
 *   `/delete_message [message_id]` : Supprime un message.
 *   `/report [message_id]` : Signale un message.
+*   `/privacy` : Affiche la politique de confidentialité de Genoze.
+*   `/my_data` : Affiche l'ensemble des données conservées par Genoze.
+*   `/delete_my_data` : Supprime ou anonymise toutes vos données personnelles supprimables.
 
 ### Commandes administrateurs Genoze (Global)
 *   `/register_channel [salon]` : Enregistre le salon actuel (ou celui spécifié) comme le salon Genoze officiel du serveur (limité à 1 par serveur).

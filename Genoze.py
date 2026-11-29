@@ -19,6 +19,8 @@ import datetime
 import aiofiles
 import validators
 import aiohttp
+import random
+import string
 from discord import app_commands, ui
 from discord.ext import commands, tasks
 from dateutil import tz
@@ -33,6 +35,7 @@ intents.message_content = True
 intents.members = True
 bot = commands.Bot(command_prefix='!', intents=intents)
 
+user_dict = {}
 admin_list = set()
 ban_list = set()
 messages_list = []
@@ -41,6 +44,8 @@ channel_list = {}
 custom_account_channel_list = {}
 virtual_ids = {}
 virtual_ids_idx = 9999999999999999999
+
+pending_messages = {}
 
 facts = []
 curFact = -1
@@ -51,6 +56,22 @@ bot_id = 1479885378985918515
 
 thumbsup = "\N{THUMBS UP SIGN}"
 lol = "😂"
+filler = "\u200b"
+
+def check_member_of(id: int, set: set):
+    return id in set
+
+async def get_id_from_username(username, g_msg_title):
+    user_id = 0
+    if g_msg_title.find("*(compte virtuel)*") > 0:
+        for virt_id, virt_acc in virtual_ids.items():
+            if virt_acc["name"] == username:
+                user_id = int(virt_id)
+                break
+    else:
+        user_id = user_dict[username]
+
+    return user_id
 
 class Report(ui.Modal, title="Formulaire de signalement Genoze"):
     report = ui.TextInput(label="Signalement", style=discord.TextStyle.paragraph, required=True)
@@ -75,8 +96,9 @@ class Report(ui.Modal, title="Formulaire de signalement Genoze"):
 
         message = f"# Un nouveau signalement a été fait :\n> Lien vers le message signalé : {msg.jump_url}\n> Personne à l'origine du signalement : {interaction.user.name} ({interaction.user.id})\n> Contenu du signalement : {self.report}"
 
-        Timoh = bot.get_user(781224979919274014) or await bot.fetch_user(781224979919274014)
-        await Timoh.send(content=message, embed=msg.embeds[0])
+        for admin_id in admin_list:
+            admin = bot.get_user(admin_id) or await bot.fetch_user(admin_id)
+            await admin.send(content=message, embed=msg.embeds[0])
 
         await interaction.response.send_message(content="Votre signalement a bien été envoyé !", ephemeral=True)
 
@@ -104,14 +126,16 @@ class Edit(ui.Modal, title="Modifier le message"):
         server = bot.get_guild(messages_list[message_idx]["servers_published"][0]) or await bot.fetch_guild(messages_list[message_idx]["servers_published"][0])
         channel = server.get_channel(channel_list[messages_list[message_idx]["servers_published"][0]]) or await server.fetch_channel(channel_list[messages_list[message_idx]["servers_published"][0]])
         msg = await channel.fetch_message(messages_list[message_idx]["messages_published"][0])
-        contents = msg.embeds[0].description.split('---\n')
+        contents = msg.embeds[0].description.split(f"{filler}\n")
+        if len(contents) == 1:
+            contents = msg.embeds[0].description.split('---\n')
         old_top_content = contents[0]
         old_response_content = ""
         if len(contents) > 2:
-            old_response_content = contents[1] + "---\n"
+            old_response_content = contents[1] + f"{filler}\n"
         embed = discord.Embed(
             title=msg.embeds[0].title,
-            description=f"{old_top_content} *(modifié le {datetime.datetime.now(tz.gettz('Europe/Paris')).strftime('%d/%m/%Y à %H:%M')})*\n---\n{old_response_content}{self.msgContent}",
+            description=f"{old_top_content} *(modifié le {datetime.datetime.now(tz.gettz('Europe/Paris')).strftime('%d/%m/%Y à %H:%M')})*\n{filler}\n{old_response_content}{self.msgContent}",
             color=msg.embeds[0].color,
             timestamp=msg.embeds[0].timestamp
         )
@@ -143,7 +167,8 @@ class MessageBtns(discord.ui.View):
 
     @discord.ui.button(label="Supprimer", style=discord.ButtonStyle.gray)
     async def deletebtn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        og_id = int(interaction.message.embeds[0].description.split("(")[1].split(")")[0])
+        og_name = interaction.message.embeds[0].description.split("-# *")[1].split("*\n")[0]
+        og_id = await get_id_from_username(og_name, interaction.message.embeds[0].title)
         if interaction.user.id != og_id and not check_member_of(interaction.user.id, admin_list):
             if og_id > 9999999999999999999:
                 og_id = str(og_id)
@@ -191,7 +216,8 @@ class MessageBtns(discord.ui.View):
 
     @discord.ui.button(label="Modifier", style=discord.ButtonStyle.blurple)
     async def editbtn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        og_id = int(interaction.message.embeds[0].description.split("(")[1].split(")")[0])
+        og_name = interaction.message.embeds[0].description.split("-# *")[1].split("*\n")[0]
+        og_id = await get_id_from_username(og_name, interaction.message.embeds[0].title)
         if interaction.user.id != og_id and not check_member_of(interaction.user.id, admin_list):
             if og_id > 9999999999999999999:
                 og_id = str(og_id)
@@ -223,13 +249,128 @@ class MessageBtns(discord.ui.View):
         server = bot.get_guild(messages_list[message_idx]["servers_published"][0]) or await bot.fetch_guild(messages_list[message_idx]["servers_published"][0])
         channel = server.get_channel(channel_list[messages_list[message_idx]["servers_published"][0]]) or await server.fetch_channel(channel_list[messages_list[message_idx]["servers_published"][0]])
         msg = await channel.fetch_message(messages_list[message_idx]["messages_published"][0])
-        contents = msg.embeds[0].description.split("---\n")
+        contents = msg.embeds[0].description.split(f"{filler}\n")
+        if len(contents) == 1:
+            contents = msg.embeds[0].description.split('---\n')
         content = contents[len(contents) - 1]
 
         await interaction.response.send_modal(Edit(custom_id=str(interaction.message.id), content=content))
 
-def check_member_of(id: int, set: set):
-    return id in set
+class DataBtn(discord.ui.View):
+    @discord.ui.button(label="J'accepte", style=discord.ButtonStyle.gray)
+    async def delete_data(self, interaction: discord.Interaction, button: discord.ui.Button):
+        global user_dict
+        await interaction.response.send_message("Vos données vont bien être effacées.", ephemeral=True)
+
+        uid = interaction.user.id
+        random_new_username = f"deleted_{''.join(random.choices(string.ascii_lowercase + string.digits, k=8))}"
+        random_new_uid = randint(9999999999999990001, 9999999999999999999)
+
+        if check_member_of(uid, user_dict.values()):
+            async with aiofiles.open("user_dict.txt", "w", encoding="utf-8") as f:
+                new_user_dict = {}
+                for user_name, user_id in user_dict.items():
+                    if user_id == uid:
+                        new_user_dict[random_new_username] = random_new_uid
+                        await f.write(f"{random_new_username}/{random_new_uid}\n")
+                    else:
+                        new_user_dict[user_name] = user_id
+                        await f.write(f"{user_name}/{user_id}\n")
+                user_dict = new_user_dict
+
+        for message_id in range(len(messages_list)):
+            msg_elmt = messages_list[message_id]
+            if msg_elmt["author_id"] == uid:
+                messages_list[message_id]["author_id"] = random_new_uid
+                server = bot.get_guild(msg_elmt["servers_published"][0]) or await bot.fetch_guild(msg_elmt["servers_published"][0])
+                channel = server.get_channel(channel_list[msg_elmt["servers_published"][0]]) or await server.fetch_channel(channel_list[msg_elmt["servers_published"][0]])
+                msg = await channel.fetch_message(msg_elmt["messages_published"][0])
+                contents = msg.embeds[0].description.split(f"{filler}\n")
+                if len(contents) == 1:
+                    contents = msg.embeds[0].description.split('---\n')
+                old_response_content = contents[len(contents) - 1]
+                if len(contents) > 2:
+                    old_response_content = contents[1] + f"{filler}\n" + contents[2]
+                embed = discord.Embed(
+                    title=random_new_username,
+                    description=f"-# *{random_new_username}*\n{filler}\n{old_response_content}",
+                    color=msg.embeds[0].color,
+                    timestamp=msg.embeds[0].timestamp
+                )
+                embed.set_author(name=msg.embeds[0].author.name)
+                embed.set_footer(text=msg.embeds[0].footer.text, icon_url=msg.embeds[0].footer.icon_url)
+                embed.set_thumbnail(url="https://cdn.discordapp.com/avatars/1479885378985918515/f6bdd5d22531f2b6a3ac5c4c3525a97b.png?size=1024")
+                if msg.embeds[0].image.url != None:
+                    embed.set_image(url=msg.embeds[0].image.url)
+                for i in range(len(msg.embeds[0].fields)):
+                    embed.add_field(name=msg.embeds[0].fields[i].name, value=msg.embeds[0].fields[i].value, inline=msg.embeds[0].fields[i].inline)
+
+                for i, server_id in enumerate(msg_elmt["servers_published"]):
+                            channel_id = channel_list.get(server_id)
+                            server = bot.get_guild(server_id) or await bot.fetch_channel(server_id)
+                            if server and channel_id:
+                                channel = server.get_channel(channel_id) or await server.fetch_channel(channel_id)
+                                try:
+                                    target_msg = channel.get_partial_message(msg_elmt["messages_published"][i])
+                                    await target_msg.edit(embed=embed)
+                                except discord.HTTPException:
+                                    pass
+
+        async with aiofiles.open("messages.json", "w", encoding="utf-8") as f:
+            await f.write(json.dumps(messages_list, indent=4))
+
+        for va_id, va in virtual_ids.items():
+            if check_member_of(uid, va["users"]):
+                virtual_ids[va_id]["users"].remove(uid)
+
+        async with aiofiles.open("virtual_ids.json", "w", encoding="utf-8") as f:
+            await f.write(json.dumps(virtual_ids, indent=4))
+
+        await interaction.edit_original_response(content=f"Merci d'avoir utilisé Genoze, vous êtes désormais {random_new_username} pour le bot.")
+
+
+class PrivacyBtn(discord.ui.View):
+    @discord.ui.button(label="J'accepte", style=discord.ButtonStyle.gray)
+    async def privacy_accepted(self, interaction: discord.Interaction, button: discord.ui.Button):
+        targeted_user = int(interaction.message.content.split("||")[1].split("||")[0])
+
+        if interaction.user.id == targeted_user:
+            message = pending_messages.get(interaction.user.id)
+            if isinstance(message, discord.Message):
+                await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité, votre message va être transféré.", ephemeral=True)
+                await interaction.message.delete()
+                author = {
+                    "id": message.author.id,
+                    "display_name": message.author.display_name,
+                    "name": message.author.name,
+                    "avatar_url": message.author.display_avatar.url,
+                    "sender_id": message.author.id
+                }
+                await messagefn(message, author)
+            else:
+                user_dict[interaction.user.name] = interaction.user.id
+                async with aiofiles.open("user_dict.txt", "a", encoding="utf-8") as f:
+                    await f.write(f"{interaction.user.name}/{interaction.user.id}\n")
+                contents_va = interaction.message.content.split("++")
+                va_id = ""
+                if len(contents_va) == 2:
+                    va_id = contents_va[1]
+                    if check_member_of(va_id, virtual_ids.keys()):
+                        virtual_ids[va_id]["users"].append(interaction.user.id)
+                        
+                        async with aiofiles.open("virtual_ids.json", "w", encoding="utf-8") as f:
+                            await f.write(json.dumps(virtual_ids, indent=4))
+                        await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité, vous avez été ajouté au compte virtuel.", ephemeral=True)
+                    else:
+                        await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité, une erreur est cependant survenue lors de votre ajout au compte virtuel.", ephemeral=True)
+                else:
+                    await interaction.response.send_message("Merci d'avoir accepté notre politique de confidentialité, vous figurez désormais dans la base de données de Genoze.", ephemeral=True)
+                try:
+                    await interaction.message.delete()
+                except discord.errors.NotFound:
+                    pass
+        else:
+            await interaction.response.send_message("Vous ne pouvez pas accepter pour quelqu'un d'autre !", ephemeral=True)
 
 @bot.event
 async def on_ready():
@@ -282,6 +423,22 @@ async def on_ready():
     if len(virtual_ids.keys()) > 0:
         virtual_ids_idx = int(sorted(virtual_ids.keys())[-1])
 
+    if os.path.exists("user_dict.txt"):
+        async with aiofiles.open("user_dict.txt", "r", encoding="utf-8") as f:
+            content = await f.read()
+            for i in content.splitlines():
+                if "/" in i:
+                    k, v = i.split("/")
+                    user_dict[k] = int(v)
+    else:
+        for msg in messages_list:
+            author_id = msg["author_id"]
+            if author_id <= 9999999999999990000 and not check_member_of(author_id, user_dict.values()):
+                user = bot.get_user(author_id) or await bot.fetch_user(author_id)
+                user_dict[user.name] = author_id
+                async with aiofiles.open("user_dict.txt", "a", encoding="utf-8") as f:
+                    await f.write(f"{user.name}/{author_id}\n")
+
     if not update_status.is_running():
         update_status.start()
 
@@ -319,6 +476,9 @@ async def help(interaction: discord.Interaction):
     embed.add_field(name="/delete_message message_id:[L'identifiant du message à supprimer]", value="Supprime un message.", inline=False)
     embed.add_field(name="/report message_id:[L'identifiant du message à signaler]", value="Signale un message.", inline=False)
     embed.add_field(name="/add_bot", value="Vous donne un lien permettant d'ajouter Genoze sur votre serveur. Il vous faudra un administrateur de Genoze pour installer le bot.", inline=False)
+    embed.add_field(name="/privacy", value="Vous donne la politique de confidentialité de Genoze.", inline=False)
+    embed.add_field(name="/my_data", value="Vous donne l'ensemble des données conservées par Genoze.", inline=False)
+    embed.add_field(name="/delete_my_data", value="Supprime ou anonymise toutes vos données personnelles supprimables.", inline=False)
     embed.add_field(name="[ADMIN GENOZE] /register_channel (channel:[Salon à enregistrer])", value="Enregistre un salon Genoze.", inline=False)
     embed.add_field(name="[ADMIN GENOZE] /unregister_channel (server_id:[Le serveur à supprimer])", value="Supprime un salon Genoze.", inline=False)
     embed.add_field(name="[ADMIN GENOZE] /ban user:[L'utilisateur à bannir]", value="Bannit un utilisateur de Genoze.", inline=False)
@@ -332,9 +492,107 @@ async def help(interaction: discord.Interaction):
     embed.add_field(name="[MEMBRE COMPTE VIRTUEL/ADMIN SERV] /add_va_member user:[L'utilisateur à ajouter] virtual_id:[L'identifiant du compte virtuel]", value="Ajoute un membre au compte virtuel.", inline=False)
     embed.add_field(name="[MEMBRE COMPTE VIRTUEL/ADMIN SERV] /remove_va_member user:[L'utilisateur à retirer] virtual_id:[L'identifiant du compte virtuel]", value="Retire un membre au compte virtuel.", inline=False)
    
-    embed.set_footer(text="Version : 0.4.2\nSi vous voulez contribuer au développement de Genoze, contactez Timoh de Solarys.")
+    embed.set_footer(text="Version : 0.5\nSi vous voulez contribuer au développement de Genoze, contactez Timoh de Solarys.")
    
     await interaction.response.send_message(embed=embed)
+
+@bot.tree.command(name="privacy", description="Tu veux savoir comment est géré les données de Genoze ?")
+async def privacy(interaction: discord.Interaction):
+    Timoh = bot.get_user(781224979919274014) or await bot.fetch_user(781224979919274014)
+    embed = discord.Embed(
+        title="Politique de confidentialité",
+        description=f"## 1. Responsable du traitement et contact :\nGenoze est développé et administré par **Timoh de Solarys** *(identifiant discord : timoh5709/781224979919274014) ({Timoh.mention})*.\n## 2. Données collectées :\nLorsque vous utilisez Genoze, le bot Discord peut traiter :\n- Votre **identifiant Discord**, votre **nom d'utilisateur**, votre **pseudo affiché** *(en fonction du serveur d'où vous envoyez un message)* et l'**URL de votre avatar**. Ceci est utilisé pour relayer vos messages ou tenir à jour l'index des utilisateurs.\n- Les **métadonnées de vos messages relayés** : les **identifiants des salons, des serveurs** où ils sont publiés par le bot, les **identifiants des messages publiés**, les **compteurs de réactions** pour le classement.\n- Votre **appartenance à un compte virtuel** le cas échéant : l'**identifiant virtuel**, le **nom**, la **photo de profil** et la **liste des membres autorisés**.\n- Les **données de modération** : les **bannissements globaux ou par serveur** et le **statut d'administrateur**. Ainsi que le **contenu et l'auteur d'un signalement** lorsqu'un message est signalé aux administrateurs (avec le message signalé et un lien de redirection).\n- Les **requêtes externes vers l'API Klipy** lorsque vous envoyez un lien de GIF Klipy.\nLorsque vous demandez l'ajout de Genoze sur votre serveur, le bot Discord peut traiter :\n- Les **identifiants du serveur et du salon** utilisés pour relayer les messages.\n- Les **métadonnées du serveur** : le **nom du serveur Discord** et la **photo de profil du serveur Discord**.\n## 3. Finalités :\nCes données servent uniquement à faire fonctionner le **relai inter-serveurs**, l'**affichage des messages**, la **gestion des messages** envoyés *(modification/suppression)*, les **comptes virtuels**, le **classement**, la **modération et la sécurité du service**. Elles ne sont **ni vendues ni utilisées à des fins publicitaires**. Vous pouvez à tout moment consulter la manière dont ce bot fonctionne sur Github [ici](https://github.com/Principaute-de-Solarys/Genoze).\n## 4. Conservation et sécurité :\nLes données sont conservées **sur un serveur personnel**, tant que le **service est actif** ou jusqu'à **votre demande d'effacement**, sous réserve des **obligations ou besoins légitimes liés à la modération et à la sécurité**. L'accès aux fichiers du bot est **restreint aux administrateurs habilités**.\n## 5. Vos droits RGPD :\nVous disposez d'un **droit d'accès, de rectification, d'effacement et d'opposition/limitation** selon votre situation :\n- Consulter vos données : `/my_data` ;\n- Supprimer vos données : `/delete_my_data` ;\n- Contacter l'administrateur principal : {Timoh.mention}.",
+        color=discord.Color.from_rgb(7, 106, 68)
+    )
+
+    await interaction.response.send_message(embed=embed)
+
+@bot.tree.command(name="my_data", description="Tu veux savoir quelles données sont stockées sur le serveur ?")
+async def my_data(interaction: discord.Interaction):
+    await interaction.response.send_message("Vos données sont en train d'être récupérées...", ephemeral=True)
+
+    embed = discord.Embed(
+        title="Vos données enregistrées par Genoze",
+        description=f"Voici toutes les informations enregistrées par Genoze, toute information décrite comme \"supprimable\" peut être supprimée ou anonymisée par la commande `/delete_my_data`",
+        color=discord.Color.from_rgb(7, 106, 68)
+    )
+
+    uid = interaction.user.id
+    isUserRegistered = check_member_of(uid, user_dict.values())
+    username_registered = ""
+    if isUserRegistered:
+        for username, id in user_dict.items():
+            if id == uid:
+                username_registered = username
+                break
+    isAdmin = check_member_of(uid, admin_list)
+    isBanned = check_member_of(uid, ban_list)
+    guildBanned = []
+    guildBannedStr = ""
+    if check_member_of(str(uid), server_bans.keys()):
+        guildBanned = server_bans[str(uid)]
+        for guild_id in range(len(guildBanned)):
+            guild = bot.get_guild(guildBanned[guild_id]) or await bot.fetch_guild(guildBanned[guild_id])
+            if guild_id == 0:
+                guildBannedStr = guild.name
+            else:
+                guildBannedStr += f", {guild.name}"
+
+        guildBannedStr += "."
+    sentMessages = 0
+    for msg in messages_list:
+        if msg["author_id"] == uid:
+            sentMessages += 1
+    vaMemberOf = []
+    vaMemberOfStr = ""
+    vaId = 0
+    for _, va in virtual_ids.items():
+        if check_member_of(uid, va["users"]):
+            vaMemberOf.append(va["name"])
+            if vaId == 0:
+                vaMemberOfStr += va["name"]
+            else:
+                vaMemberOfStr += f", {va['name']}"
+            vaId += 1
+    isIdSaved = isUserRegistered or isAdmin or isBanned or len(guildBanned) > 0 or sentMessages > 0 or len(vaMemberOf) > 0
+
+    if isIdSaved:
+        embed.add_field(name="Identifiant Discord (supprimable si vous n'avez pas été banni.e)", value=f"Sauvegardé (explication : vous avez intéragi avec le service) : {uid}", inline=False)
+    else:
+        embed.add_field(name="Identifiant Discord (supprimable si vous n'avez pas été banni.e)", value=f"Non sauvegardé", inline=False)
+
+    if isUserRegistered:
+        embed.add_field(name="Index utilisateur (supprimable)", value=f"Sauvegardé (explication : vous avez envoyé un message) : {username_registered}", inline=False)
+    else:
+        embed.add_field(name="Index utilisateur (supprimable)", value=f"Non sauvegardé", inline=False)
+
+    if sentMessages > 0:
+        embed.add_field(name="Messages relayés enregistrés (supprimable)", value=f"Nombre de messages sauvegardés de vous : {sentMessages}", inline=False)
+    else:
+        embed.add_field(name="Messages relayés enregistrés (supprimable)", value=f"Nombre de messages sauvegardés de vous : {sentMessages}", inline=False)
+
+    if len(vaMemberOf) > 0:
+        embed.add_field(name="Comptes virtuels associés à votre compte (supprimable)", value=f"Liste des comptes virtuels dont vous êtes membre (explication : vous avez été ajouté.e ou vous avez créé un compte virtuel) : {vaMemberOfStr}", inline=False)
+    else:
+        embed.add_field(name="Comptes virtuels associés à votre compte (supprimable)", value=f"Liste des comptes virtuels dont vous êtes membre : Aucun", inline=False)
+
+    if isBanned:
+        embed.add_field(name="Bannissement global", value=f"Banni.e", inline=False)
+    else:
+        embed.add_field(name="Bannissement global", value=f"Non banni.e", inline=False)
+    
+    if len(guildBanned) > 0:
+        embed.add_field(name="Bannissements serveur", value=f"Liste des serveurs où vous avez été banni.e : {guildBannedStr}", inline=False)
+    else:
+        embed.add_field(name="Bannissements serveur", value=f"Liste des serveurs où vous avez été banni.e : Aucun", inline=False)
+
+    embed.add_field(name="Rôle administrateur Genoze", value=isAdmin and "Oui" or "Non", inline=False)
+
+    await interaction.edit_original_response(content="", embed=embed)
+
+@bot.tree.command(name="delete_my_data", description="Supprime ou anonymise toutes vos données personnelles supprimables.")
+async def delete_my_data(interaction: discord.Interaction):
+    await interaction.response.send_message("En appuyant sur le bouton \"J'accepte\", vous comprenez que la suppression/anonymisation de vos données personnelles est irreversible et que vous ne pourrez pas les réobtenir.", view=DataBtn(), ephemeral=True)
 
 @bot.tree.command(name="add_bot", description="Obtiens un lien pour ajouter Genoze. Contacter un admin Genoze !")
 async def add_bot(interaction: discord.Interaction):
@@ -405,11 +663,21 @@ async def leaderboardfn(interaction: discord.Interaction, max_id: int = 5):
 
     for k, v in likesLeaderboard.items():
         if k > 9999999999999999999:
-            curUser = virtual_ids[str(k)]["name"]
+            if virtual_ids.get(str(k)):
+                curUser = virtual_ids[str(k)]["name"]
+            else:
+                curUser = f"deleted_{k}"
+        elif k > 9999999999999990000:
+            for name, id in user_dict.items():
+                if id == k:
+                    curUser = name
+                    break
         else:
             curUser = bot.get_user(k) or await bot.fetch_user(k)
-        if isinstance(curUser, str):
+        if k > 9999999999999999999:
             embed.description = f"{embed.description}{posidx}. {curUser} (compte virtuel) : {v} likes\n"
+        elif k > 9999999999999990000:
+            embed.description = f"{embed.description}{posidx}. {curUser} (ancien compte Genoze) : {v} likes\n"
         elif k == interaction.user.id and curUser:
             embed.description = f"{embed.description}{posidx}. **{curUser.mention} (vous) : {v} likes**\n"
             posUserLikes = posidx
@@ -430,11 +698,21 @@ async def leaderboardfn(interaction: discord.Interaction, max_id: int = 5):
 
     for k, v in lolLeaderboard.items():
         if k > 9999999999999999999:
-            curUser = virtual_ids[str(k)]["name"]
+            if virtual_ids.get(str(k)):
+                curUser = virtual_ids[str(k)]["name"]
+            else:
+                curUser = f"deleted_{k}"
+        elif k > 9999999999999990000:
+            for name, id in user_dict.items():
+                if id == k:
+                    curUser = name
+                    break
         else:
             curUser = bot.get_user(k) or await bot.fetch_user(k)
-        if isinstance(curUser, str):
+        if k > 9999999999999999999:
             embed.description = f"{embed.description}{posidx}. {curUser} (compte virtuel) : {v} lol\n"
+        elif k > 9999999999999990000:
+            embed.description = f"{embed.description}{posidx}. {curUser} (ancien compte Genoze) : {v} lol\n"
         elif k == interaction.user.id and curUser:
             embed.description = f"{embed.description}{posidx}. **{curUser.mention} (vous) : {v} lol**\n"
             posUserLol = posidx
@@ -483,7 +761,8 @@ async def edit_message(interaction: discord.Interaction, message_id: str):
     message = await interaction.channel.fetch_message(mid)
 
     if isinstance(message, discord.Message) and message.author.id == bot_id:
-        og_id = int(message.embeds[0].description.split("(")[1].split(")")[0])
+        og_name = message.embeds[0].description.split("-# *")[1].split("*\n")[0]
+        og_id = await get_id_from_username(og_name, message.embeds[0].title)
 
         if interaction.user.id != og_id and not check_member_of(interaction.user.id, admin_list):
             if og_id > 9999999999999999999:
@@ -516,7 +795,9 @@ async def edit_message(interaction: discord.Interaction, message_id: str):
             server = bot.get_guild(messages_list[message_idx]["servers_published"][0]) or await bot.fetch_guild(messages_list[message_idx]["servers_published"][0])
             channel = server.get_channel(channel_list[messages_list[message_idx]["servers_published"][0]]) or await server.fetch_channel(channel_list[messages_list[message_idx]["servers_published"][0]])
             msg = await channel.fetch_message(messages_list[message_idx]["messages_published"][0])
-            contents = msg.embeds[0].description.split("---\n")
+            contents = msg.embeds[0].description.split(filler)
+            if len(contents) == 1:
+                contents = msg.embeds[0].description.split('---\n')
             content = contents[len(contents) - 1]
             await interaction.response.send_modal(Edit(custom_id=str(mid), content=content))
 
@@ -527,7 +808,8 @@ async def delete_message(interaction: discord.Interaction, message_id: str):
     message = await interaction.channel.fetch_message(mid)
 
     if isinstance(message, discord.Message) and message.author.id == bot_id:
-        og_id = int(message.embeds[0].description.split("(")[1].split(")")[0])
+        og_name = message.embeds[0].description.split("-# *")[1].split("*\n")[0]
+        og_id = await get_id_from_username(og_name, message.embeds[0].title)
 
         if interaction.user.id != og_id and not check_member_of(interaction.user.id, admin_list):
             if og_id > 9999999999999999999:
@@ -650,7 +932,11 @@ async def ban(interaction: discord.Interaction, user: discord.User = None, user_
         await interaction.response.send_message("Vous devez préciser l'utilisateur à bannir.", ephemeral=True)
         return
     
-    user_id = int(user_id)
+    if user_id != None:
+        user_id = int(user_id)
+    else:
+        user_id = user.id
+    
     if user == None and user_id <= 9999999999999999999:
         user = bot.get_user(user_id) or await bot.fetch_user(user_id)
 
@@ -691,7 +977,11 @@ async def unban(interaction: discord.Interaction, user: discord.User = None, use
         await interaction.response.send_message("Vous devez préciser l'utilisateur à débannir.", ephemeral=True)
         return
     
-    user_id = int(user_id)
+    if user_id != None:
+        user_id = int(user_id)
+    else:
+        user_id = user.id
+    
     if user == None and user_id <= 9999999999999999999:
         user = bot.get_user(user_id) or await bot.fetch_user(user_id)
 
@@ -766,6 +1056,10 @@ async def deop(interaction: discord.Interaction, user: discord.User):
 @app_commands.describe(name="Le nom du compte virtuel.", pp_url="Le lien vers la photo de profil.", channel="Le salon où enregistrer.")
 async def register_virtual_account(interaction: discord.Interaction, name: str, pp_url: str, channel: discord.TextChannel = None):
     global virtual_ids_idx
+
+    if not check_member_of(interaction.user.id, user_dict.values()):
+        await interaction.response.send_message(content=f"Avant de pouvoir créer un compte virtuel, il est important que vous **acceptiez notre politique de confidentialité** en faisant `/privacy`. On ne vous le redemandera plus après.\n-# {interaction.user.mention} ||{interaction.user.id}||", ephemeral=True, view=PrivacyBtn())
+        return
 
     if not interaction.user.guild_permissions.ban_members:
         await interaction.response.send_message("Seul une personne ayant les permissions d'administrateur peut utiliser cette commande.", ephemeral=True)
@@ -843,8 +1137,12 @@ async def guild_ban(interaction: discord.Interaction, user: discord.User = None,
     if user == None and user_id == None:
         await interaction.response.send_message("Vous devez préciser l'utilisateur à bannir.", ephemeral=True)
         return
+
+    if user_id != None:
+        user_id = int(user_id)
+    else:
+        user_id = user.id
     
-    user_id = int(user_id)
     if user == None and user_id <= 9999999999999999999:
         user = bot.get_user(user_id) or await bot.fetch_user(user_id)
 
@@ -887,7 +1185,11 @@ async def guild_unban(interaction: discord.Interaction, user: discord.User = Non
         await interaction.response.send_message("Vous devez préciser l'utilisateur à débannir.", ephemeral=True)
         return
     
-    user_id = int(user_id)
+    if user_id != None:
+        user_id = int(user_id)
+    else:
+        user_id = user.id
+    
     if user == None and user_id <= 9999999999999999999:
         user = bot.get_user(user_id) or await bot.fetch_user(user_id)
 
@@ -926,8 +1228,20 @@ async def guild_unban(interaction: discord.Interaction, user: discord.User = Non
 @bot.tree.command(name="add_va_member", description="[MEMBRE COMPTE VIRTUEL/ADMIN SERV] Ajoute un membre au compte virtuel.")
 @app_commands.describe(user="L'utilisateur à ajouter.", virtual_id="L'identifiant du compte virtuel.")
 async def add_va_member(interaction: discord.Interaction, user: discord.User, virtual_id: str):
+    if not check_member_of(virtual_id, virtual_ids.keys()):
+        await interaction.response.send_message("Cet identifiant n'est pas associé à un compte virtuel.", ephemeral=True)
+        return
+
     if not check_member_of(interaction.user.id, virtual_ids[virtual_id]["users"]) and not interaction.user.guild_permissions.administrator:
         await interaction.response.send_message("Seul un membre du compte virtuel ou un administrateur peut ajouter d'autres membres au compte.", ephemeral=True)
+        return
+
+    if not check_member_of(user.id, user_dict.values()):
+        try:
+            await user.send(content=f"{interaction.user.display_name} de {virtual_ids[virtual_id]['name']} (dans le serveur {interaction.guild.name}) souhaiterait vous ajouter à son compte virtuel, mais il est important que vous **acceptiez notre politique de confidentialité** en faisant `/privacy` avant d'être ajouté.e. On ne vous le redemandera plus après.\n-# ||{user.id}|| ++{virtual_id}", view=PrivacyBtn())
+        except:
+            await interaction.channel.send(content=f"{interaction.user.display_name} de {virtual_ids[virtual_id]['name']} (dans le serveur {interaction.guild.name}) souhaiterait vous ajouter à son compte virtuel, mais il est important que vous **acceptiez notre politique de confidentialité** en faisant `/privacy` avant d'être ajouté.e. On ne vous le redemandera plus après.\n-# {user.mention} ||{user.id}|| ++{virtual_id}", view=PrivacyBtn())
+        await interaction.response.send_message(f"{user.display_name} n'a pas encore accepté la politique de confidentialité. Il sera automatiquement ajouté après l'avoir accepté.", ephemeral=True)
         return
     
     await interaction.response.send_message(f"Ajoute {user.global_name} au compte virtuel {virtual_ids[virtual_id]['name']}...")
@@ -950,10 +1264,6 @@ async def remove_va_member(interaction: discord.Interaction, user: discord.User,
         await interaction.response.send_message("Seul un membre du compte virtuel ou un administrateur peut retirer d'autres membres au compte.", ephemeral=True)
         return
     
-    if interaction.user == user:
-        await interaction.response.send_message("Vous ne pouvez pas vous retirer.", ephemeral=True)
-        return
-    
     await interaction.response.send_message(f"Retire {user.global_name} au compte virtuel {virtual_ids[virtual_id]['name']}...")
 
     if not check_member_of(user.id, virtual_ids[virtual_id]["users"]):
@@ -965,10 +1275,14 @@ async def remove_va_member(interaction: discord.Interaction, user: discord.User,
     async with aiofiles.open("virtual_ids.json", "w", encoding="utf-8") as f:
         await f.write(json.dumps(virtual_ids, indent=4))
 
-    await interaction.edit_original_response(content=f"{user.global_name} n'est plus membre du compte virtuel.")
+    await interaction.edit_original_response(content=f"{user.global_name} n'est plus membre du compte virtuel.\n-# Si vous vous êtes retiré par accident, demandez à un autre membre ou à l'administration de votre serveur de vous rajouter.")
 
 async def messagefn(message: discord.Message, author: dict):
     if not check_member_of(author["id"], ban_list):
+        if author["id"] <= 9999999999999999999 and not check_member_of(author["name"], user_dict.keys()):
+            user_dict[author["name"]] = author["id"]
+            async with aiofiles.open("user_dict.txt", "a", encoding="utf-8") as f:
+                await f.write(f"{author['name']}/{author['id']}\n")
         message_data = {
             "author_id": author["id"],
             "servers_published": [],
@@ -978,13 +1292,14 @@ async def messagefn(message: discord.Message, author: dict):
         }
         embed = discord.Embed(
             title=author["display_name"],
-            description=f"-# *{author['name']} ({author['id']})*\n---\n{message.content}",
+            description=f"-# *{author['name']}*\n{filler}\n{message.content}",
             color=discord.Color.from_rgb(7, 106, 68),
             timestamp=datetime.datetime.now(tz.gettz("Europe/Paris"))
         )
         if author["id"] > 9999999999999999999:
             embed.color=discord.Color.from_rgb(249, 163, 6)
             embed.title=f"{author['display_name']} *(compte virtuel)*"
+            embed.description=f"-# *{author['name']}*\n-# *({author['id']})*\n{filler}\n{message.content}"
         embed.set_author(
             name="Genoze"
         )
@@ -1018,30 +1333,32 @@ async def messagefn(message: discord.Message, author: dict):
                             gif_url = data["data"]["data"][0]["file"]["hd"]["gif"]["url"]
                             embed.set_image(url=gif_url)
                             if remaining:
-                                remainingText = f"\n-# Malheureusement, Genoze est limité par Klipy, il reste {remaining}/100 requêtes disponibles pour cette heure."
-                            embed.description = f"-# *{author['name']} ({author['id']})*\n---\n{remainingText}"
+                                remainingText = f"-# Malheureusement, Genoze est limité par Klipy, il reste {remaining}/100 requêtes disponibles pour cette heure."
+                            embed.description = f"{embed.description.split(filler)[0]}{filler}\n{remainingText}"
                         except:
                             pass
         elif message.content.endswith(".gif"):
             embed.set_image(url=message.content)
-            embed.description = f"-# *{author['name']} ({author['id']})*\n---\n"
+            embed.description = f"{embed.description.split(filler)[0]}{filler}\n"
         embed.add_field(name="Likes", value="0", inline=True)
         embed.add_field(name="Lol", value="0", inline=True)
         needCheck = False
         if message.reference and isinstance(message.reference.resolved, discord.Message):
             reply = message.reference.resolved
             if reply.author.id == bot_id:
-                reply_msgs = reply.embeds[0].description.split("\n---\n")
+                reply_msgs = reply.embeds[0].description.split(filler)
+                if len(reply_msgs) == 1:
+                    reply_msgs = reply.embeds[0].description.split('\n---\n')
                 reply_msg = reply_msgs[len(reply_msgs) - 1]
-                embed.description = f"-# *{author['name']} ({author['id']})*\n---\n{reply.embeds[0].title} (dans {reply.embeds[0].footer.text} à {reply.embeds[0].timestamp.strftime('%d/%m/%Y')}, {(reply.embeds[0].timestamp.hour + 2) % 24}:{reply.embeds[0].timestamp.minute}) : \"{reply_msg}\"\n---\n{message.content}"
-        if check_member_of(str(author["id"]), server_bans.keys()):
+                embed.description = f"{embed.description.split(filler)[0]}{filler}\n{reply.embeds[0].title} (le {datetime.datetime.now(tz.gettz('Europe/Paris')).strftime('%d/%m/%Y à %H:%M')}:{reply.embeds[0].timestamp.minute}) : \"{reply_msg}\"\n{filler}\n{message.content}"
+        if check_member_of(str(author["sender_id"]), server_bans.keys()):
             needCheck = True
         for server_id, channel_id in channel_list.items():
             try:
                 server = bot.get_guild(server_id) or await bot.fetch_guild(server_id)
                 channel = server.get_channel(channel_id) or await server.fetch_channel(channel_id)
                 if needCheck:
-                    if check_member_of(server_id, server_bans[str(author["id"])]):
+                    if check_member_of(server_id, server_bans[str(author["sender_id"])]):
                         try:
                             real_sender = message.guild.get_member(author["sender_id"]) or await message.guild.fetch_member(author["sender_id"])
                             await real_sender.send(content=f"Votre [message]({message.channel.jump_url}) n'a pas été transféré sur {server.name} car vous y êtes banni.e.")
@@ -1093,6 +1410,13 @@ async def messagefn(message: discord.Message, author: dict):
 async def on_message(message: discord.Message):
     if message.guild and not message.author.bot:
         if message.channel.id == channel_list.get(message.guild.id):
+            if not check_member_of(message.author.id, user_dict.values()):
+                pending_messages[message.author.id] = message
+                try:
+                    await message.author.send(content=f"Avant d'envoyer un message sur Genoze, il est important que vous **acceptiez notre politique de confidentialité** en faisant `/privacy`. On ne vous le redemandera plus après.\n-# ||{message.author.id}||", view=PrivacyBtn())
+                except:
+                    await message.channel.send(content=f"Avant d'envoyer un message sur Genoze, il est important que vous **acceptiez notre politique de confidentialité** en faisant `/privacy`. On ne vous le redemandera plus après.\n-# {message.author.mention} ||{message.author.id}||", view=PrivacyBtn())
+                return
             author = {
                 "id": message.author.id,
                 "display_name": message.author.display_name,
