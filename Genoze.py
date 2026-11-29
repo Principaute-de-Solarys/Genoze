@@ -54,8 +54,7 @@ curFact = -1
 
 klipy_api_key = os.getenv("KLIPY_API_TOKEN")
 
-bot_id = 1479885378985918515
-
+bot_id = 0
 thumbsup = "\N{THUMBS UP SIGN}"
 lol = "😂"
 filler = "\u200b"
@@ -375,8 +374,10 @@ class RulesBtn(discord.ui.View):
 
 @bot.event
 async def on_ready():
-    global server_bans, messages_list, facts, custom_account_channel_list, virtual_ids, virtual_ids_idx
+    global server_bans, messages_list, facts, custom_account_channel_list, virtual_ids, virtual_ids_idx, validated_users, bot_id
     await bot.tree.sync()
+
+    bot_id = bot.user.id
 
     if os.path.exists("admin_list.txt"):
         async with aiofiles.open("admin_list.txt", "r", encoding="utf-8") as f:
@@ -1540,5 +1541,4 @@ async def on_raw_reaction_remove(payLoad: discord.RawReactionActionEvent):
     await update_message_reactions(payLoad, -1)
 
 token = os.getenv("TWEET_TOKEN")
-
 bot.run(token)
